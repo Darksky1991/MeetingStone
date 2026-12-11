@@ -14,6 +14,43 @@ local DEFAULT_CHATGROUP_COLOR = {
   }
 }
 
+local LOCOMOTIVE_CACHE_TTL = 24 * 60 * 60
+local LOCOMOTIVE_CACHE_MAX = 1000
+
+function Profile:PruneLocomotiveData()
+  local cache = self.gdb and self.gdb.global and self.gdb.global.LocomotiveData
+  if type(cache) ~= 'table' then
+    return
+  end
+
+  local now = time()
+  local entries = {}
+
+  for name, data in pairs(cache) do
+    local updatedAt = type(data) == 'table' and tonumber(data.medalTime)
+    if not updatedAt or updatedAt <= 0 or now - updatedAt > LOCOMOTIVE_CACHE_TTL then
+      cache[name] = nil
+    else
+      entries[#entries + 1] = {
+        name = name,
+        updatedAt = updatedAt,
+      }
+    end
+  end
+
+  if #entries <= LOCOMOTIVE_CACHE_MAX then
+    return
+  end
+
+  table.sort(entries, function(a, b)
+    return a.updatedAt < b.updatedAt
+  end)
+
+  for i = 1, #entries - LOCOMOTIVE_CACHE_MAX do
+    cache[entries[i].name] = nil
+  end
+end
+
 function Profile:OnInitialize()
   local gdb = {
     global = {
@@ -81,6 +118,7 @@ function Profile:OnInitialize()
 
   self.gdb = LibStub('AceDB-3.0'):New('MEETINGSTONE_UI_DB', gdb, true)
   self.cdb = LibStub('AceDB-3.0'):New('MEETINGSTONE_CHARACTER_DB', cdb)
+  self:PruneLocomotiveData()
   self.LocomotiveData = {}
 
   local settingVersion = self:GetLastCharacterVersion()
