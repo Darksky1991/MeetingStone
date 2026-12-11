@@ -324,6 +324,8 @@ function Logic:SQGLIB(eventName, maps)
         Profile.gdb.global.LocomotiveData[LeaderName] = regimentData
     end
 
+    Profile:PruneLocomotiveData()
+
     self:SendMessage('MEETINGSTONE_SQGLIB_UPDATED')
 end
 
