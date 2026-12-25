@@ -25,7 +25,7 @@ end
 
 function LfgService:C_LFGList_Search()
     self.inSearch = true
-    self.dirty = true
+    self.dirty = not self.ourSearch
 end
 
 function LfgService:GetActivity(id)
@@ -125,7 +125,19 @@ function LfgService:_CacheActivity(id)
     return true
 end
 
-function LfgService:LFG_LIST_SEARCH_RESULTS_RECEIVED(event)
+function LfgService:LFG_LIST_SEARCH_RESULTS_RECEIVED(event, reason)
+    local failed = event == 'LFG_LIST_SEARCH_FAILED'
+    -- 失败时系统可能仍保留上一次的结果，不能把它作为此次回包。
+    local total, resultList = 0, {}
+    if not failed then
+        total, resultList = C_LFGList.GetSearchResults()
+    end
+    local search = self.lastSearch
+    if search and not self.dirty and not search.event then
+        search.event, search.reason = event, reason
+        search.total, search.count = total, #resultList
+    end
+
     table.wipe(self.activityList)
     table.wipe(self.activityDealList)
     table.wipe(self.activityHash)
@@ -143,7 +155,6 @@ function LfgService:LFG_LIST_SEARCH_RESULTS_RECEIVED(event)
         self:CacheActivity(id)
     end
 
-    local _, resultList = C_LFGList.GetSearchResults()
     for _, id in ipairs(resultList) do
         if not self.activityApps[id] then
             self:CacheActivity(id)
@@ -151,7 +162,7 @@ function LfgService:LFG_LIST_SEARCH_RESULTS_RECEIVED(event)
     end
 
     self:SendMessage('MEETINGSTONE_ACTIVITIES_COUNT_UPDATED', self:GetActivityCount())
-    self:SendMessage('MEETINGSTONE_ACTIVITIES_RESULT_RECEIVED', event == 'LFG_LIST_SEARCH_FAILED')
+    self:SendMessage('MEETINGSTONE_ACTIVITIES_RESULT_RECEIVED', failed, #resultList)
 end
 
 function LfgService:LFG_LIST_SEARCH_RESULT_UPDATED_BUCKET(results)
@@ -192,32 +203,45 @@ function LfgService:LFG_LIST_SEARCH_RESULT_UPDATED(_, id)
 end
 
 function LfgService:Search(categoryId, baseFilter, activityId)
-  self.ourSearch = true
   self.activityId = activityId
-  local filterVal = 0
-  local advFilter
-  if categoryId == 2 then
-    filterVal = 1
-    advFilter = C_LFGList.GetAdvancedFilter()
+  -- 地下城沿用系统的推荐分类；集合石自行过滤，不叠加原生面板的高级过滤。
+  local filter = categoryId == 2 and Enum.LFGListFilter.Recommended or 0
+  local languages = C_LFGList.GetLanguageSearchFilter()
+  -- 原生面板始终勾选默认语言。只合并到这次请求，不修改玩家保存的语言设置。
+  for locale, enabled in pairs(C_LFGList.GetDefaultLanguageSearchFilter()) do
+    if enabled then languages[locale] = true end
   end
-
-  -- if activityId then
-  --     local activityInfo = C_LFGList.GetActivityInfoTable(activityId);
-  --     print(activityInfo.fullName)
-  --     print(activityInfo.shortName)
-  --     print(activityInfo.groupFinderActivityGroupID)
-  -- end
-
-  local languages = C_LFGList.GetLanguageSearchFilter();
-  if BrowsePanel.SearchBox:GetText() ~= '' then
-  C_LFGList.Search(categoryId, filterVal, baseFilterVal, languages)
-  else
-  C_LFGList.Search(categoryId, filterVal, baseFilterVal, languages, nil, advFilter)
-  end
-
-  self.ourSearch = false
+  self.lastSearch = {
+    categoryId = categoryId, activityId = activityId, filter = filter, preferred = baseFilter or 0,
+    hasText = BrowsePanel.SearchBox:GetText() ~= '', languages = languages, started = time(),
+  }
   self.dirty = false
+  self.ourSearch = true
+  C_LFGList.Search(categoryId, filter, baseFilter or 0, languages)
+  self.ourSearch = false
+end
+
+-- /ms check 仅读取最近一次集合石查询，不发新请求，也不记录关键词或队伍信息。
+function LfgService:PrintSearchStatus()
+  local filter = Enum.LFGListFilter
+  local available = C_LFGList.GetAvailableActivities(2, nil, bit.bor(filter.PvE, filter.Recommended))
+  print('[集合石] 等级:', UnitLevel('player'), '地下城分组:', #C_LFGList.GetAvailableActivityGroups(2),
+    '推荐活动:', #available, '挑战地图:', #C_ChallengeMode.GetMapTable())
+  local search = self.lastSearch
+  if not search then
+    print('[集合石] 本次加载后尚未发起搜索')
+    return
   end
+  local langs = {}
+  for locale, enabled in pairs(search.languages) do
+    if enabled then tinsert(langs, locale) end
+  end
+  print('[集合石]', time() - search.started, '秒前 类别/活动:', search.categoryId, search.activityId or '全部',
+    '过滤/偏好:', search.filter, search.preferred, '搜索框:', search.hasText and '有内容' or '空', '语言:', table.concat(langs, ','))
+  print('[集合石]', search.event or '尚未收到结果事件', search.reason or '',
+    '回包总数/条数:', search.total or '-', search.count or '-')
+  if self.dirty then print('[集合石] 之后发生了其他搜索，当前列表可能已改变') end
+end
 
 function LfgService:IsDirty()
     return self.dirty

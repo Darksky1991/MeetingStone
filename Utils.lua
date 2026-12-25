@@ -189,11 +189,9 @@ MSUtils.Activity = {
     end
   end,
 
-  isMythicPlusActivity = function(activityId)
-    if activityId then
-      local activityInfo = C_LFGList.GetActivityInfoTable(activityId)
-      return activityId and activityInfo.isMythicActivity
-    end
+  isMythicPlusActivity = function(activityId, activityInfo)
+    activityInfo = activityInfo or (activityId and C_LFGList.GetActivityInfoTable(activityId))
+    return activityInfo and (activityInfo.isMythicPlusActivity or activityInfo.difficultyID == 8)
   end,
 
   isRatedPvpActivity = function(activityId)

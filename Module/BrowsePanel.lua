@@ -5,16 +5,6 @@ BrowsePanel = Addon:NewModule(CreateFrame('Frame'), 'BrowsePanel', 'AceEvent-3.0
 
 function BrowsePanel:OnInitialize()
   local gameLocale = GetLocale()
-  local lang
-  if gameLocale == "zhTW" then
-    lang = 'zhCN'
-  else
-    lang = 'zhTW'
-  end
-
-  local enabled = C_LFGList.GetLanguageSearchFilter();
-  enabled[lang] = true
-  C_LFGList.SaveLanguageSearchFilter(enabled)
 
   MainPanel:RegisterPanel(L['查找活动'], self, 5, 100)
 
@@ -161,10 +151,8 @@ function BrowsePanel:OnInitialize()
         end
       end
 
-      if BrowsePanel.ActivityDropdown:GetText() == activitytypeText1 and Profile.cdb.profile.dungeonFilters then
-        if not Profile.cdb.profile.dungeonFilters[activity:GetName()] then
-          return false
-        end
+      if not self:MatchesDungeonFilter(activity) then
+        return false
       end
 
       if BrowsePanel.ActivityDropdown:GetText() == activitytypeText1 and Profile.cdb.profile.roleFilters then
@@ -647,26 +635,15 @@ function BrowsePanel:OnInitialize()
     ActivityDropdown:SetMaxItem(20)
     ActivityDropdown:SetDefaultValue(0)
     ActivityDropdown:SetDefaultText(L['请选择活动类型'])
-    ActivityDropdown:SetCallback('OnSelectChanged', function(_, data, ...)
-      if DealBrowsePanel ~= nil and (not DealBrowsePanel.ActivityDropdown:GetItem() or DealBrowsePanel.ActivityDropdown:GetItem().value ~= data.value) then
-        DealBrowsePanel.ActivityDropdown:SetItem(data)
+    ActivityDropdown:SetCallback('OnSelectChanged', function(_, data)
+      -- 两个页签共用系统搜索框和同一次查询，只在这里提交选择。
+      local other = DealBrowsePanel and DealBrowsePanel.ActivityDropdown
+      if other and other:GetValue() ~= data.value then
+        other:SetItem(data)
       end
-      -- Modification begin
-      -- OnSelectChanged will fire twice , the second fire's data is missing something.So only continue when data.activityId is valid
       if not self:InSet() then
-        if data.activityId then
-          C_LFGList.SetSearchToActivity(data.activityId)
-          self:StartSet()
-          self.ActivityDropdown:SetValue(data.value)
-          if DealBrowsePanel ~= nil and DealBrowsePanel.ActivityDropdown and data.value ~= DealBrowsePanel.ActivityDropdown:GetValue() then
-            DealBrowsePanel.ActivityDropdown:SetValue(data.value)
-          end
-          self:EndSet()
-        else
-          C_LFGList.ClearSearchTextFields()
-        end
+        self:SearchSelection(data)
       end
-      -- Modification end
     end)
   end
 
@@ -1048,6 +1025,7 @@ function BrowsePanel:OnInitialize()
   self.ResetFilterButton = ResetFilterButton
 
   self:RegisterEvent('LFG_LIST_AVAILABILITY_UPDATE')
+  self:RegisterEvent('CHALLENGE_MODE_MAPS_UPDATE', 'RefreshDungeonMenu')
 
   self:RegisterMessage('MEETINGSTONE_ACTIVITIES_RESULT_RECEIVED')
   self:RegisterMessage('MEETINGSTONE_ACTIVITIES_RESULT_UPDATED')
@@ -1160,18 +1138,53 @@ function BrowsePanel:OnEnable()
   self:UpdateFilters()
 end
 
+function BrowsePanel:SearchSelection(item)
+  if item.activityId then
+    C_LFGList.SetSearchToActivity(item.activityId)
+  else
+    C_LFGList.ClearSearchTextFields()
+  end
+  self:DoSearch()
+end
+
+function BrowsePanel:RefreshDungeonMenu()
+  if self.menuNeedsRefresh ~= false then
+    self:LFG_LIST_AVAILABILITY_UPDATE()
+  end
+end
+
 function BrowsePanel:LFG_LIST_AVAILABILITY_UPDATE()
-  self.ActivityDropdown:SetMenuTable(GetActivitesMenuTable(ACTIVITY_FILTER_BROWSE))
-  self.ActivityDropdown:SetValue(Profile:GetLastSearchCode())
-  -- self:Refresh()
+  local menu, dungeons, byCode, retry = GetActivitesMenuTable(ACTIVITY_FILTER_BROWSE)
+  self.menuNeedsRefresh = retry
+  self:UpdateSeasonDungeons(dungeons)
+  self.ActivityDropdown:SetMenuTable(menu)
+  if DealBrowsePanel and DealBrowsePanel.ActivityDropdown then
+    DealBrowsePanel.ActivityDropdown:SetMenuTable(menu)
+  end
+  local allDungeons = byCode['2-0-0-0']
+  if allDungeons then
+    -- 重选同一项不会触发 OnSelectChanged，仍需清空手动输入的关键词并刷新。
+    allDungeons.func = function(owner, item)
+      if owner:GetValue() == item.value then
+        self:SearchSelection(item)
+      end
+    end
+  end
+  -- 换季后旧活动可能已下架，不能继续使用下拉框上次保存的对象。
+  local selected = self.ActivityDropdown:GetValue()
+  local item = byCode[selected] or byCode[Profile:GetLastSearchCode()] or allDungeons or byCode['6-0-0-0']
+  if item and item.value ~= selected then
+    self.ActivityDropdown:SetItem(item)
+  end
 end
 
 function BrowsePanel:MEETINGSTONE_ACTIVITIES_RESULT_UPDATED()
   self.ActivityList:Refresh()
 end
 
-function BrowsePanel:MEETINGSTONE_ACTIVITIES_RESULT_RECEIVED(event, isFailed)
-  self.lastReceived = time()
+function BrowsePanel:MEETINGSTONE_ACTIVITIES_RESULT_RECEIVED(event, isFailed, rawCount)
+  -- 仅复用有结果的请求，失败或空列表不能阻止下次打开时重新查询。
+  self.lastReceived = not isFailed and rawCount > 0 and time() or nil
   self.SearchingBlocker:Hide()
 
   local resultCount = LfgService:GetActivityCount()
@@ -1222,6 +1235,12 @@ function BrowsePanel:SignUp(activity)
 end
 
 function BrowsePanel:DoSearch()
+  if not self:Search() then
+    return
+  end
+  if DealBrowsePanel and DealBrowsePanel.SearchingBlocker then
+    DealBrowsePanel:OnSearchStarted()
+  end
   self.SearchingBlocker:Show()
   self.NoResultBlocker:Hide()
   self.RefreshButton:Disable()
@@ -1233,7 +1252,6 @@ function BrowsePanel:DoSearch()
       box.Check:Disable()
     end
   end
-  self:Search()
   Logic:SendServerCQTL()
   Logic:SendServerCQGLIB()
   self:CancelTimer(self.disableRefreshTimer)
@@ -1275,6 +1293,7 @@ function BrowsePanel:Search()
   C_Timer.After(0, function()
     self.searchedInFrame = nil
   end)
+  return true
 end
 
 function BrowsePanel:UpdateFilters()
@@ -1297,6 +1316,9 @@ function BrowsePanel:UpdateFilters()
   end
 
   self.ActivityList:SetFilterText(filters)
+  if DealBrowsePanel and DealBrowsePanel.ActivityList then
+    DealBrowsePanel.ActivityList:SetFilterText(filters)
+  end
 
   C_Timer.After(0, function()
     self.inUpdateFilters = false
@@ -1411,7 +1433,14 @@ function BrowsePanel:GetCurrentActivity()
   return self.ActivityDropdown:GetItem()
 end
 
+function BrowsePanel:MatchesDungeonFilter(activity)
+  local item = self.ActivityDropdown:GetItem()
+  return not self.selectedDungeons or not item or item.categoryId ~= 2
+      or self.selectedDungeons[activity:GetActivityID()]
+end
+
 function BrowsePanel:MEETINGSTONE_OPEN()
+  self:RefreshDungeonMenu()
   if not LfgService:IsDirty() and self.lastReceived and time() - self.lastReceived < 300 then
     return
   end

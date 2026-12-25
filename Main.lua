@@ -40,7 +40,11 @@ function Addon:OnInitialize()
   InitMeetingStoneClass()
 
   --2022-11-18 部分人反馈小图标隐藏后打不开，增加命令打开方式 /ms  、 /meetingstone
-  SlashCmdList["MeetingStone"] = function()
+  SlashCmdList["MeetingStone"] = function(msg)
+    if msg == 'check' then
+      LfgService:PrintSearchStatus()
+      return
+    end
     MainPanel:Show()
   end;
   _G["SLASH_MeetingStone1"] = "/ms";

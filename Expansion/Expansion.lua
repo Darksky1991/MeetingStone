@@ -141,45 +141,17 @@ function BrowsePanel:CreateExSearchPanel()
 
   self.MD = {}
 
-  function containsValue(array, value)
-    for i, v in ipairs(array) do
-      if v == value then
-        return true, i
-      end
-    end
-    return false, i
+  local function createCheckBox(text, checked, value, onChanged)
+    local box = Addon:GetClass('CheckBox'):New(ExSearchPanel.Inset)
+    box.Check:SetText(text)
+    box.Check:SetChecked(checked)
+    box.dataValue = value
+    box:SetCallback('OnChanged', onChanged)
+    table.insert(self.MD, box)
+    return box
   end
 
-  function createCheckBox(index, text, checked, value, cbEvent, cbFunc, isNoPosition)
-    local Box = Addon:GetClass('CheckBox'):New(ExSearchPanel.Inset)
-    Box.Check:SetText(text)
-    Box.Check:SetChecked(checked)
-    Box.dataValue = value
-    Box:SetCallback(cbEvent, function(box, ...)
-      if cbFunc then
-        cbFunc(box, ...)
-      end
-    end)
-    if index == 1 then
-      Box:SetPoint('TOPLEFT', 10, -10)
-      Box:SetPoint('TOPRIGHT', -10, -10)
-    else
-      if isNoPosition then
-        Box:ClearAllPoints()
-      elseif index == #OTHER_DUNGEONS + 1 then
-        Box:SetPoint('TOPLEFT', self.MD[index - 1], 'BOTTOMLEFT', 0, -10)
-        Box:SetPoint('TOPRIGHT', self.MD[index - 1], 'BOTTOMRIGHT', 0, -10)
-      else
-        Box:SetPoint('TOPLEFT', self.MD[index - 1], 'BOTTOMLEFT')
-        Box:SetPoint('TOPRIGHT', self.MD[index - 1], 'BOTTOMRIGHT')
-      end
-    end
-    table.insert(self.MD, Box)
-
-    return Box
-  end
-
-  function createFilterBox(index, text, min, max, minVue, MaxVue, cbEvent, cbFunc, checked, isMultipleChoice)
+  local function createFilterBox(index, text, min, max, minVue, MaxVue, cbEvent, cbFunc, checked, isMultipleChoice)
     local Box = Addon:GetClass('FilterBox'):New(ExSearchPanel.Inset)
     Box.Check:SetText(text)
     Box.MinBox:SetMinMaxValues(min, max)
@@ -199,38 +171,7 @@ function BrowsePanel:CreateExSearchPanel()
     return Box
   end
 
-  for i, id in ipairs(OTHER_DUNGEONS) do
-    if OTHER_ACTIVITYS[i] then
-      local actInfo = C_LFGList.GetActivityInfoTable(OTHER_ACTIVITYS[i])
-      if actInfo then
-        local name = actInfo.fullName
-        --local checkBoxName = actInfo.fullName:gsub("%s*%（史诗钥石%）%s*", "")
-        local savedState = Profile.cdb.profile.dungeonFilters ~= nil and Profile.cdb.profile.dungeonFilters[name] ~= nil and Profile.cdb.profile.dungeonFilters[name] or false
-
-        createCheckBox(i, name, savedState, id, 'OnChanged', function(box)
-          if not Profile.cdb.profile.dungeonFilters then
-            Profile.cdb.profile.dungeonFilters = {}
-          end
-          Profile.cdb.profile.dungeonFilters[name] = box.Check:GetChecked()
-          if not box.Check:GetChecked() then
-            local clear = true
-            for k, v2 in pairs(Profile.cdb.profile.dungeonFilters) do
-              if v2 then
-                clear = false
-                break
-              end
-            end
-            if clear then
-              Profile.cdb.profile.dungeonFilters = nil
-            end
-          end
-          self.ActivityList:Refresh()
-        end)
-      end
-    end
-  end
-
-  function roleFunc(box)
+  local function roleFunc(box)
     local value = box.Check:GetChecked()
     local key = box.dataValue
     -- 保存状态到数据库
@@ -242,51 +183,52 @@ function BrowsePanel:CreateExSearchPanel()
   end
 
   local haveHealer = Profile.cdb.profile.roleFilters ~= nil and Profile.cdb.profile.roleFilters.haveHealer ~= nil and Profile.cdb.profile.roleFilters.haveHealer or false
-  self.haveHealerBox = createCheckBox(#self.MD + 1, '有治疗', haveHealer, "haveHealer", 'OnChanged', function(box)
+  self.haveHealerBox = createCheckBox('有治疗', haveHealer, "haveHealer", function(box)
     if box.Check:GetChecked() and self.noHealerBox.Check:GetChecked() then
       Profile.cdb.profile.roleFilters.noHealer = false
       self.noHealerBox.Check:SetChecked(false)
     end
     roleFunc(box)
-  end, true)
+  end)
   self.haveHealerBox:SetSize(70, 20)
-  self.haveHealerBox:SetPoint('TOPLEFT', self.MD[#self.MD - 1], 'BOTTOMLEFT', 0, -10)
+  self.dungeonBoxes = {}
+  self:UpdateSeasonDungeons(self.seasonDungeons or {})
 
   local noHealer = Profile.cdb.profile.roleFilters ~= nil and Profile.cdb.profile.roleFilters.noHealer ~= nil and Profile.cdb.profile.roleFilters.noHealer or false
-  self.noHealerBox = createCheckBox(#self.MD + 1, '缺治疗', noHealer, "noHealer", 'OnChanged', function(box)
+  self.noHealerBox = createCheckBox('缺治疗', noHealer, "noHealer", function(box)
     if box.Check:GetChecked() and self.haveHealerBox.Check:GetChecked() then
       Profile.cdb.profile.roleFilters.haveHealer = false
       self.haveHealerBox.Check:SetChecked(false)
     end
     roleFunc(box)
-  end, true)
+  end)
   self.noHealerBox:SetSize(70, 20)
   self.noHealerBox:SetPoint('LEFT', self.haveHealerBox, 'RIGHT', 10, 0)
 
   local haveTank = Profile.cdb.profile.roleFilters ~= nil and Profile.cdb.profile.roleFilters.haveTank ~= nil and Profile.cdb.profile.roleFilters.haveTank or false
-  self.haveTankBox = createCheckBox(#self.MD + 1, '有坦克', haveTank, "haveTank", 'OnChanged', function(box)
+  self.haveTankBox = createCheckBox('有坦克', haveTank, "haveTank", function(box)
     if box.Check:GetChecked() and self.haveTankBox.Check:GetChecked() then
       Profile.cdb.profile.roleFilters.noTank = false
       self.noTankBox.Check:SetChecked(false)
     end
     roleFunc(box)
-  end, true)
+  end)
   self.haveTankBox:SetSize(70, 20)
   self.haveTankBox:SetPoint('TOPLEFT', self.haveHealerBox, 'BOTTOMLEFT', 0, -5)
 
   local noTank = Profile.cdb.profile.roleFilters ~= nil and Profile.cdb.profile.roleFilters.noTank ~= nil and Profile.cdb.profile.roleFilters.noTank or false
-  self.noTankBox = createCheckBox(#self.MD + 1, '缺坦克', noTank, "noTank", 'OnChanged', function(box)
+  self.noTankBox = createCheckBox('缺坦克', noTank, "noTank", function(box)
     if box.Check:GetChecked() and self.noTankBox.Check:GetChecked() then
       Profile.cdb.profile.roleFilters.haveTank = false
       self.haveTankBox.Check:SetChecked(false)
     end
     roleFunc(box)
-  end, true)
+  end)
   self.noTankBox:SetSize(70, 20)
   self.noTankBox:SetPoint('LEFT', self.haveTankBox, 'RIGHT', 10, 0)
 
   local noDps = Profile.cdb.profile.roleFilters ~= nil and Profile.cdb.profile.roleFilters.noDps ~= nil and Profile.cdb.profile.roleFilters.noDps or false
-  local noDpsBox = createCheckBox(#self.MD + 1, '缺输出', noDps, "noDps", 'OnChanged', roleFunc, true)
+  local noDpsBox = createCheckBox('缺输出', noDps, "noDps", roleFunc)
   noDpsBox:SetSize(70, 20)
   noDpsBox:SetPoint('TOPLEFT', self.haveTankBox, 'BOTTOMLEFT', 0, -5)
 
@@ -318,7 +260,7 @@ function BrowsePanel:CreateExSearchPanel()
     SearchFilterButton:SetPoint('BOTTOMLEFT', ExSearchPanel, 'BOTTOMLEFT', 81, 5)
     SearchFilterButton:SetText('搜索')
     SearchFilterButton:SetScript('OnClick', function()
-      self:ResetFilter()
+      self:DoSearch()
     end)
   end
   self.SearchFilterButton = SearchFilterButton
@@ -333,9 +275,6 @@ function BrowsePanel:CreateExSearchPanel()
         box:Clear()
       end
 
-      -- 清除角色过滤状态
-      wipe(Profile.cdb.profile.roleFilters)
-
       if Profile:GetEnableClassFilter() then
         for classID = 1, GetNumClasses() do
           local className, classFile, classID = GetClassInfo(classID)
@@ -347,25 +286,79 @@ function BrowsePanel:CreateExSearchPanel()
       self.vacancyBox.Check:SetChecked(false)
       self.secretNumber.Check:SetChecked(false)
 
+      self.selectedDungeons = nil
       Profile.cdb.profile.dungeonFilters = nil
       Profile.cdb.profile.roleFilters = nil
       self.ActivityList:Refresh()
+      self:StartSet()
       C_LFGList.ClearSearchTextFields()
       self.ActivityDropdown:SetValue('2-0-0-0')
-      self:DoSearch()
+      self:EndSet()
     end)
   end
   self.ResetFilterButton = ResetFilterButton
 end
 
-function BrowsePanel:ResetFilter()
-  for i, v in ipairs(OTHER_DUNGEONS) do
-    local stats, index = containsValue(OTHER_DUNGEONS, v)
-    if not stats then
-      table.remove(OTHER_DUNGEONS, index)
+-- 保留原有按名称保存的设置，但只使用本赛季仍可选的活动 ID 过滤列表。
+function BrowsePanel:UpdateSeasonDungeons(dungeons)
+  self.seasonDungeons = dungeons
+  if not self.dungeonBoxes then
+    return
+  end
+
+  local saved = Profile.cdb.profile.dungeonFilters or {}
+  local selected = {}
+  local function onChanged()
+    local names, ids = {}, {}
+    for i, dungeon in ipairs(self.seasonDungeons) do
+      if self.dungeonBoxes[i].Check:GetChecked() then
+        names[dungeon.fullName] = true
+        ids[dungeon.activityId] = true
+      end
+    end
+    self.selectedDungeons = next(ids) and ids or nil
+    Profile.cdb.profile.dungeonFilters = next(names) and names or nil
+    self.ActivityList:Refresh()
+    if DealBrowsePanel and DealBrowsePanel.ActivityList then
+      DealBrowsePanel.ActivityList:Refresh()
     end
   end
-  self:DoSearch()
+
+  local inset = self.ExSearchPanel.Inset
+  local previous
+  for i, dungeon in ipairs(dungeons) do
+    local box = self.dungeonBoxes[i]
+    if not box then
+      box = Addon:GetClass('CheckBox'):New(inset)
+      if previous then
+        box:SetPoint('TOPLEFT', previous, 'BOTTOMLEFT')
+        box:SetPoint('TOPRIGHT', previous, 'BOTTOMRIGHT')
+      else
+        box:SetPoint('TOPLEFT', 10, -10)
+        box:SetPoint('TOPRIGHT', -10, -10)
+      end
+      self.dungeonBoxes[i] = box
+      table.insert(self.MD, box)
+      box:SetCallback('OnChanged', onChanged)
+    end
+    box.Check:SetText(dungeon.fullName)
+    box.Check:SetChecked(not not saved[dungeon.fullName])
+    if saved[dungeon.fullName] then
+      selected[dungeon.activityId] = true
+    end
+    box:Show()
+    previous = box
+  end
+  for i = #dungeons + 1, #self.dungeonBoxes do
+    self.dungeonBoxes[i]:Hide()
+  end
+  self.selectedDungeons = next(selected) and selected or nil
+  self.haveHealerBox:ClearAllPoints()
+  if previous then
+    self.haveHealerBox:SetPoint('TOPLEFT', previous, 'BOTTOMLEFT', 0, -10)
+  else
+    self.haveHealerBox:SetPoint('TOPLEFT', inset, 'TOPLEFT', 10, -10)
+  end
 end
 
 function BrowsePanel:CreateExSearchButton()
@@ -483,9 +476,9 @@ end
 
 function BrowsePanel:GetExSearchs()
   local filters = {}
-  for _, box in ipairs(self.MD) do
-    filters[box.dungeonName] = {
-      enable = not not box.Check:GetChecked(),
+  for i, dungeon in ipairs(self.seasonDungeons) do
+    filters[dungeon.fullName] = {
+      enable = not not self.dungeonBoxes[i].Check:GetChecked(),
     }
   end
   return filters

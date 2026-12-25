@@ -289,8 +289,10 @@ function CreatePanel:OnInitialize()
     end
     self.VoiceItemLevelWidget = VoiceItemLevelWidget
 
-    local VoiceBox = LFGListFrame.EntryCreation.VoiceChat.EditBox
-    do
+    -- 12.1.7 起语音改为模式选择，旧客户端仍使用系统输入框。
+    local voiceChat = LFGListFrame.EntryCreation.VoiceChat
+    local VoiceBox = voiceChat and voiceChat.EditBox
+    if VoiceBox then
         VoiceItemLevelWidget:SetScript('OnShow', function(VoiceItemLevelWidget)
             VoiceBox:ClearAllPoints()
             VoiceBox:SetParent(VoiceItemLevelWidget)
@@ -312,20 +314,37 @@ function CreatePanel:OnInitialize()
             label:SetAlpha(0.5)
         end)
 
-        VoiceBox.Instructions:Hide()
-        VoiceBox.Instructions.Show = nop
+        if VoiceBox.Instructions then
+            VoiceBox.Instructions:Hide()
+            VoiceBox.Instructions.Show = nop
+        end
+    elseif Enum.LFGEntryVoiceMode and LFGVoiceChatUtil and LFGVoiceChatUtil.SetupVoiceModeDropdown then
+        local dropdown = CreateFrame('DropdownButton', nil, VoiceItemLevelWidget, 'WowStyle1DropdownTemplate')
+        dropdown:SetPoint('TOP', Score, 'BOTTOM', 0, 0)
+        dropdown:SetSize(94, 24)
+        local label = VoiceItemLevelWidget:CreateFontString(nil, 'OVERLAY', 'GameFontHighlight')
+        label:SetPoint('RIGHT', dropdown, 'LEFT', -3, 0)
+        label:SetText(L['语音聊天'])
+
+        self.VoiceMode = Enum.LFGEntryVoiceMode.None
+        LFGVoiceChatUtil.SetupVoiceModeDropdown(dropdown, function(mode)
+            return self.VoiceMode == mode
+        end, function(mode)
+            self.VoiceMode = mode
+        end, true)
+        self.VoiceDropdown = dropdown
     end
 
     local PrivateGroup = CreateCheckButton(VoiceItemLevelWidget, {
         size = 22,
-        point = {'TOPLEFT', VoiceBox, 'BOTTOMLEFT', -68, 0},
+        point = {'BOTTOMLEFT', VoiceItemLevelWidget, 'BOTTOMLEFT', 4, 3},
         text = L['仅好友'],
         tooltip = LFG_LIST_PRIVATE_TOOLTIP
     })
 
     local CrossFactionGroup = CreateCheckButton(VoiceItemLevelWidget, {
         size = 22,
-        point = {'TOPLEFT', VoiceBox, 'BOTTOMLEFT', 10, 0},
+        point = {'BOTTOMLEFT', VoiceItemLevelWidget, 'BOTTOMLEFT', 82, 3},
         text = LFG_LIST_CROSS_FACTION:format(select(2, UnitFactionGroup("player"))),
         tooltip = LFG_LIST_CROSS_FACTION_TOOLTIP:format(select(2, UnitFactionGroup("player")))
     })
@@ -725,17 +744,23 @@ function CreatePanel:OnInitialize()
     self:RegisterInputBox(self.SummaryBox)
     self:RegisterInputBox(ItemLevel)
     self:RegisterInputBox(Score)
-    self:RegisterInputBox(VoiceBox)
+    if VoiceBox then
+        self:RegisterInputBox(VoiceBox)
+    end
 
     self:RegisterEvent('LFG_LIST_ACTIVE_ENTRY_UPDATE')
     self:RegisterEvent('LFG_LIST_AVAILABILITY_UPDATE')
+    self:RegisterEvent('CHALLENGE_MODE_MAPS_UPDATE', 'RefreshDungeonMenu')
     self:RegisterEvent('LFG_LIST_ENTRY_CREATION_FAILED')
     -- self:RegisterEvent('PARTY_LEADER_CHANGED')
     self:RegisterMessage('MEETINGSTONE_PERMISSION_UPDATE', 'ChooseWidget')
 
     self:RegisterMessage('MEETINGSTONE_SETTING_CHANGED_packedPvp', 'LFG_LIST_AVAILABILITY_UPDATE')
 
-    self:SetScript('OnShow', self.ChooseWidget)
+    self:SetScript('OnShow', function()
+        self:RefreshDungeonMenu()
+        self:ChooseWidget()
+    end)
 
     self.GameLevelingTitleTypeMap = {
         [0] = "通关",
@@ -750,7 +775,7 @@ function CreatePanel:OnEnable()
 end
 
 function CreatePanel:UpdateControlState()
-    if not self.CreateWidget:IsVisible() then
+    if not self.CreateWidget or not self.CreateWidget:IsVisible() then
         return
     end
 
@@ -769,7 +794,11 @@ function CreatePanel:UpdateControlState()
     self.CrossFactionGroup:SetEnabled(editable)
 
     self.ItemLevel:SetEnabled(editable)
-    self.VoiceBox:SetEnabled(editable)
+    if self.VoiceBox then
+        self.VoiceBox:SetEnabled(editable)
+    elseif self.VoiceDropdown then
+        self.VoiceDropdown:SetEnabled(editable)
+    end
     self.TitleBox:SetEnabled(editable)
     self.SummaryBox:SetEnabled(editable)
     --self.HonorLevel:SetEnabled(editable and IsUseHonorLevel(activityItem and activityItem.activityId))
@@ -963,6 +992,7 @@ function CreatePanel:CreateActivity()
       })
     end
 
+    self.activity:SetVoiceMode(self.VoiceMode)
     if self:Create(self.activity, true) then
         self.CreateButton:Disable()
     else
@@ -1016,6 +1046,10 @@ function CreatePanel:ClearAllContent()
     self.ActivityType:SetValue(nil)
     self.PrivateGroup:SetChecked(false)
     self.CrossFactionGroup:SetChecked(true)
+    if self.VoiceDropdown then
+        self.VoiceMode = Enum.LFGEntryVoiceMode.None
+        self.VoiceDropdown:GenerateMenu()
+    end
     -- 清理玩法风格选择
     self.PlayStyleWidget.Dropdown:SetValue(nil)
 end
@@ -1036,6 +1070,10 @@ function CreatePanel:UpdateActivity()
     self.Score:SetText(activity:GetMythicPlusRating() or activity:GetPvpRating() or '')
     self.PrivateGroup:SetChecked(activity:GetPrivateGroup())
     self.CrossFactionGroup:SetChecked(not (activity:GetCrossFactionGroup()))
+    if self.VoiceDropdown then
+        self.VoiceMode = activity:GetVoiceMode() or Enum.LFGEntryVoiceMode.None
+        self.VoiceDropdown:GenerateMenu()
+    end
 
     -- 恢复玩法风格选择
     local playStyle = activity:GetPlayStyle() or Enum.LFGEntryGeneralPlaystyle.Learning
@@ -1153,8 +1191,16 @@ function CreatePanel:LFG_LIST_ENTRY_CREATION_FAILED()
     System:Error(L['活动创建失败，请重试。'])
 end
 
+function CreatePanel:RefreshDungeonMenu()
+    if self.menuNeedsRefresh ~= false then
+        self:UpdateMenu()
+    end
+end
+
 function CreatePanel:UpdateMenu()
-    self.ActivityType:SetMenuTable(GetActivitesMenuTable(ACTIVITY_FILTER_CREATE))
+    local menu, _, _, retry = GetActivitesMenuTable(ACTIVITY_FILTER_CREATE)
+    self.menuNeedsRefresh = retry
+    self.ActivityType:SetMenuTable(menu)
 end
 
 function CreatePanel:DisbandActivity()

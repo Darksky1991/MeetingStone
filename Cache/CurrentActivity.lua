@@ -11,6 +11,7 @@ CurrentActivity:InitAttr {
   'PvpRating',
   'CrossFactionGroup',
   'PlayStyle',
+  'VoiceMode',
 }
 
 function CurrentActivity:FromAddon(data)
@@ -42,6 +43,7 @@ function CurrentActivity:UpdateBySystem(info)
     self:SetMythicPlusRating(info.requiredDungeonScore)
     self:SetPvpRating(info.requiredPvpRating)
     self:SetVoiceChat(info.voiceChat)
+    self:SetVoiceMode(info.voiceMode)
     self:UpdateCustomData(info.comment, info.name)
     self:SetPrivateGroup(info.privateGroup)
     self:SetCrossFactionGroup(info.isCrossFactionListing)
@@ -60,6 +62,7 @@ function CurrentActivity:GetCreateArguments(autoAccept)
         isCrossFactionListing = self:GetCrossFactionGroup(),
         isPrivateGroup = self:GetPrivateGroup(),
         generalPlaystyle = self:GetPlayStyle(),
+        voiceMode = self:GetVoiceMode(),
         requiredDungeonScore = self:GetMythicPlusRating(),
         requiredItemLevel = self:GetItemLevel(),
         requiredPvpRating = self:GetPvpRating(),

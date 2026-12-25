@@ -767,9 +767,3 @@ CATEGORY_BASEFILTERS = {
     [9] = Enum.LFGListFilter.PvP,
     [10] = Enum.LFGListFilter.PvP,
 }
-
--- 史诗密钥模块
--- /run for i=750,2000 do local info = C_LFGList.GetActivityInfoTable(i); if info then print(i, info.fullName) end end
--- 11 S3
-OTHER_DUNGEONS  = {420, 392, 396, 382, 398, 141, 306, 139}
-OTHER_ACTIVITYS = {1933, 1952, 1950, 1949, 1951, 514, 1176, 504}

@@ -6,16 +6,6 @@ DealBrowsePanel = Addon:NewModule(CreateFrame('Frame'), 'DealBrowsePanel', 'AceE
 
 function DealBrowsePanel:OnInitialize()
   local gameLocale = GetLocale()
-  local lang
-  if gameLocale == "zhTW" then
-    lang = 'zhCN'
-  else
-    lang = 'zhTW'
-  end
-
-  local enabled = C_LFGList.GetLanguageSearchFilter();
-  enabled[lang] = true
-  C_LFGList.SaveLanguageSearchFilter(enabled)
 
   MainPanel:RegisterPanel(L['老手带队'], self, {
       after = L['查找活动'],
@@ -104,7 +94,7 @@ function DealBrowsePanel:OnInitialize()
       end
 
 
-      return activity:Match(...)
+      return BrowsePanel:MatchesDungeonFilter(activity) and activity:Match(...)
     end)
 
     ActivityList:InitHeader {
@@ -416,22 +406,9 @@ function DealBrowsePanel:OnInitialize()
     ActivityDropdown:SetMaxItem(20)
     ActivityDropdown:SetDefaultValue(0)
     ActivityDropdown:SetDefaultText(L['请选择活动类型'])
-    ActivityDropdown:SetCallback('OnSelectChanged', function(_, data, ...)
-      if not BrowsePanel.ActivityDropdown:GetItem() or BrowsePanel.ActivityDropdown:GetItem().value ~= data.value then
+    ActivityDropdown:SetCallback('OnSelectChanged', function(_, data)
+      if BrowsePanel.ActivityDropdown:GetValue() ~= data.value then
         BrowsePanel.ActivityDropdown:SetItem(data)
-      end
-      if not self:InSet() then
-        if data.activityId then
-          C_LFGList.SetSearchToActivity(data.activityId)
-          self:StartSet()
-          self.ActivityDropdown:SetValue(data.value)
-          if BrowsePanel.ActivityDropdown and data.value ~= BrowsePanel.ActivityDropdown:GetValue() then
-            BrowsePanel.ActivityDropdown:SetValue(data.value)
-          end
-          self:EndSet()
-        else
-          C_LFGList.ClearSearchTextFields()
-        end
       end
     end)
   end
@@ -503,14 +480,8 @@ function DealBrowsePanel:OnInitialize()
   self.RefreshButton = RefreshButton
   self.SearchBox = LFGListFrame.SearchPanel.SearchBox
 
-  self:RegisterEvent('LFG_LIST_AVAILABILITY_UPDATE')
-
   self:RegisterMessage('MEETINGSTONE_ACTIVITIES_RESULT_RECEIVED')
   self:RegisterMessage('MEETINGSTONE_ACTIVITIES_RESULT_UPDATED')
-
-  self:RegisterMessage('MEETINGSTONE_SETTING_CHANGED_packedPvp', 'LFG_LIST_AVAILABILITY_UPDATE')
-
-  self:RegisterMessage('MEETINGSTONE_OPEN')
 
   self:SetScript('OnShow', self.OnShow)
   self:SetScript('OnHide', self.OnHide)
@@ -518,17 +489,11 @@ function DealBrowsePanel:OnInitialize()
 end
 
 
-function DealBrowsePanel:LFG_LIST_AVAILABILITY_UPDATE()
-  self.ActivityDropdown:SetMenuTable(GetActivitesMenuTable(ACTIVITY_FILTER_BROWSE))
-  self.ActivityDropdown:SetValue('6-0-0-0')
-end
-
 function DealBrowsePanel:MEETINGSTONE_ACTIVITIES_RESULT_UPDATED()
   self.ActivityList:Refresh()
 end
 
 function DealBrowsePanel:MEETINGSTONE_ACTIVITIES_RESULT_RECEIVED(event, isFailed)
-  self.lastReceived = time()
   self.SearchingBlocker:Hide()
   local resultCount = LfgService:GetActivityDealListCount()
 
@@ -579,54 +544,15 @@ function DealBrowsePanel:SignUp(activity)
 end
 
 function DealBrowsePanel:DoSearch()
+  BrowsePanel:DoSearch()
+end
+
+function DealBrowsePanel:OnSearchStarted()
   self.SearchingBlocker:Show()
   self.NoResultBlocker:Hide()
   self.RefreshButton:Disable()
-  if self.MD and #self.MD ~= 0 then
-    for i, box in ipairs(self.MD) do
-      box.Check:Disable()
-    end
-  end
-  self:Search()
   self:CancelTimer(self.disableRefreshTimer)
   self.disableRefreshTimer = self:ScheduleTimer('OnRefreshTimer', 3)
-end
-
-function DealBrowsePanel:Search()
-  if self:InSet() then
-    return
-  end
-  if self.searchedInFrame then
-    return
-  end
-  local activityItem = self.ActivityDropdown:GetItem()
-  if not activityItem then
-    return
-  end
-
-  local categoryId = activityItem.categoryId
-  local baseFilter = activityItem.baseFilter
-  local searchCode = activityItem.value
-  local activityId = activityItem.activityId
-
-  if not categoryId or not MainPanel:IsVisible() then
-    return
-  end
-
-  if self.SearchBox:GetText() ~= activityItem.fullName then
-    activityId = nil
-  end
-
-  Profile:SetLastSearchCode(searchCode)
-  LfgService:Search(categoryId, baseFilter, activityId)
-
-
-  self.searchTimer = nil
-  self.searchedInFrame = true
-
-  C_Timer.After(0, function()
-    self.searchedInFrame = nil
-  end)
 end
 
 function DealBrowsePanel:OnShow()
@@ -662,11 +588,6 @@ end
 
 function DealBrowsePanel:OnRefreshTimer()
   self.RefreshButton:Enable()
-  if self.MD and #self.MD ~= 0 then
-    for i, box in ipairs(self.MD) do
-      box.Check:Enable()
-    end
-  end
 end
 
 function DealBrowsePanel:ToggleActivityMenu(anchor, activity)
@@ -714,27 +635,6 @@ end
 function DealBrowsePanel:GetCurrentActivity()
   return self.ActivityDropdown:GetItem()
 end
-
-function DealBrowsePanel:MEETINGSTONE_OPEN()
-  if not LfgService:IsDirty() and self.lastReceived and time() - self.lastReceived < 300 then
-    return
-  end
-  self:DoSearch()
-end
-
-function DealBrowsePanel:StartSet()
-  self.inSet = true
-end
-
-function DealBrowsePanel:EndSet()
-  self.inSet = nil
-  self:DoSearch()
-end
-
-function DealBrowsePanel:InSet()
-  return self.inSet
-end
-
 
 function DealBrowsePanel:GetFilters()
   local filters = {}
