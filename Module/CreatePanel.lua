@@ -290,8 +290,8 @@ function CreatePanel:OnInitialize()
     self.VoiceItemLevelWidget = VoiceItemLevelWidget
 
     -- 12.1.7 起语音改为模式选择，旧客户端仍使用系统输入框。
-    local voiceChat = LFGListFrame.EntryCreation.VoiceChat
-    local VoiceBox = voiceChat and voiceChat.EditBox
+    local VoiceChat = LFGListFrame.EntryCreation.VoiceChat
+    local VoiceBox = VoiceChat and VoiceChat.EditBox
     if VoiceBox then
         VoiceItemLevelWidget:SetScript('OnShow', function(VoiceItemLevelWidget)
             VoiceBox:ClearAllPoints()
@@ -335,16 +335,17 @@ function CreatePanel:OnInitialize()
         self.VoiceDropdown = dropdown
     end
 
+    local groupOptionsAnchor = VoiceBox or self.VoiceDropdown or Score
     local PrivateGroup = CreateCheckButton(VoiceItemLevelWidget, {
         size = 22,
-        point = {'BOTTOMLEFT', VoiceItemLevelWidget, 'BOTTOMLEFT', 4, 3},
+        point = {'TOPLEFT', groupOptionsAnchor, 'BOTTOMLEFT', -68, 0},
         text = L['仅好友'],
         tooltip = LFG_LIST_PRIVATE_TOOLTIP
     })
 
     local CrossFactionGroup = CreateCheckButton(VoiceItemLevelWidget, {
         size = 22,
-        point = {'BOTTOMLEFT', VoiceItemLevelWidget, 'BOTTOMLEFT', 82, 3},
+        point = {'TOPLEFT', groupOptionsAnchor, 'BOTTOMLEFT', 10, 0},
         text = LFG_LIST_CROSS_FACTION:format(select(2, UnitFactionGroup("player"))),
         tooltip = LFG_LIST_CROSS_FACTION_TOOLTIP:format(select(2, UnitFactionGroup("player")))
     })
